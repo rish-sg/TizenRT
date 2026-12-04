@@ -1,0 +1,3 @@
+config ENTRY_SIGSTRESS
+	bool "Signal Stress Test Sample"
+	depends on EXAMPLES_SIGSTRESS

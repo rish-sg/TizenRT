@@ -1,0 +1,18 @@
+#
+# For a description of the syntax of this configuration file,
+# see kconfig-language at https://www.kernel.org/doc/Documentation/kbuild/kconfig-language.txt
+#
+
+config EXAMPLES_SIGSTRESS
+	bool "Signal Stress Test Sample"
+	default n
+	depends on !DISABLE_SIGNALS && !DISABLE_PTHREAD
+	---help---
+		Regression suite for signal delivery under SMP and loadable/protected
+		builds.  Covers pending-pool exhaustion, cross-CPU arming with task
+		migration, user<->kernel syscall boundary resume, handler nesting,
+		signals aimed at sleeping tasks, and ps/procfs robustness.
+
+config INIT_ENTRYPOINT
+	string
+	default "sigstress_main" if ENTRY_SIGSTRESS
