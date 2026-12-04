@@ -54,6 +54,7 @@
 #include <tinyara/config.h>
 #include <tinyara/pm/pm.h>
 #include <tinyara/wdog.h>
+#include <tinyara/kmalloc.h>
 #include <tinyara/sched.h>
 #include <errno.h>
 #include <debug.h>
@@ -77,9 +78,9 @@
  * Private Functions
  ************************************************************************/
 
-static void timer_timeout(int argc, uint32_t domain_ptr)
+static void timer_timeout(wdparm_t arg)
 {
-	FAR struct pm_domain_s *domain = (FAR struct pm_domain_s *)((uintptr_t)domain_ptr);
+	FAR struct pm_domain_s *domain = (FAR struct pm_domain_s *)((uintptr_t)arg);
 
 	DEBUGASSERT(domain != NULL && domain->wdog != NULL);
 
@@ -92,7 +93,11 @@ static void timer_timeout(int argc, uint32_t domain_ptr)
 		pmlldbg("Unable to resume domain: %s\n", domain->name);
 	}
 
-	(void)wd_delete(domain->wdog);
+	/* The expiry path has already unlinked the watchdog from the active
+	 * list, so releasing it here is safe.  (NuttX 12.13.0 wdog API)
+	 */
+
+	kmm_free(domain->wdog);
 	domain->wdog = NULL;
 
 }
@@ -121,7 +126,7 @@ static void timer_timeout(int argc, uint32_t domain_ptr)
 int pm_timedsuspend(struct pm_domain_s *domain, unsigned int milliseconds)
 {
 	irqstate_t flags;
-	WDOG_ID wdog;
+	FAR struct wdog_s *wdog;
 	int tick_remain;
 	int ret = ERROR;
 	int delay;
@@ -143,7 +148,7 @@ int pm_timedsuspend(struct pm_domain_s *domain, unsigned int milliseconds)
 	if (milliseconds == 0) {
 		if (wdog) {
 			/* Manually trigger timeout to resume and cleanup */
-			timer_timeout(0, (uint32_t)((uintptr_t)domain));
+			timer_timeout((wdparm_t)((uintptr_t)domain));
 		}
 		ret = OK;
 		goto exit;
@@ -155,7 +160,7 @@ int pm_timedsuspend(struct pm_domain_s *domain, unsigned int milliseconds)
 
 	/* If timer is not there, then create a timer & suspend domain */
 	if (!wdog) {
-		wdog = wd_create();
+		wdog = (FAR struct wdog_s *)kmm_zalloc(sizeof(struct wdog_s));
 		if (wdog == NULL) {
 			set_errno(EAGAIN);
 			goto exit;
@@ -163,7 +168,7 @@ int pm_timedsuspend(struct pm_domain_s *domain, unsigned int milliseconds)
 
 		/* Unable to suspend domain, so delete the timer */
 		if (pm_suspend(domain) != OK) {
-			(void)wd_delete(wdog);
+			(void)kmm_free(wdog);
 			goto exit;
 		}
 		domain->wdog = wdog;
@@ -178,10 +183,10 @@ int pm_timedsuspend(struct pm_domain_s *domain, unsigned int milliseconds)
 
 	/* Start the timer */
 	/* Pass domain pointer as argument to timer_timeout */
-	if (wd_start(wdog, delay, (wdentry_t)timer_timeout, 1, (uint32_t)((uintptr_t)domain)) != OK) {
+	if (wd_start(wdog, delay, timer_timeout, (wdparm_t)((uintptr_t)domain)) != OK) {
 		set_errno(EAGAIN);
 		/* Manually trigger timeout to resume and cleanup on failure to start */
-		timer_timeout(0, (uint32_t)((uintptr_t)domain));
+		timer_timeout((wdparm_t)((uintptr_t)domain));
 		goto exit;
 	}
 

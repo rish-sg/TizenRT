@@ -55,25 +55,31 @@
  * Pre-processor Definitions
  ****************************************************************************/
 
-/* Initializers */
+/* Initializers
+ *
+ * Designated initializers are used so that the layout of struct sem_s can
+ * grow (the CONFIG_APP_BINARY_SEPARATION semaphore registry adds link
+ * fields) without touching every positional initializer.
+ * (NuttX 12.13.0 port)
+ */
 
-#ifdef CONFIG_PRIORITY_INHERITANCE
-#  if CONFIG_SEM_PREALLOCHOLDERS > 0
+#if defined(CONFIG_PRIORITY_INHERITANCE) && CONFIG_SEM_PREALLOCHOLDERS > 0
 /* semcount, flags, waitlist, hhead */
 
 #    define NXSEM_INITIALIZER(c, f) \
-       {{(c)}, (f), SEM_WAITLIST_INITIALIZER, NULL}
-#  else
-/* semcount, flags, waitlist, holder[2] */
+       { .val = {(c)}, .flags = (f), .waitlist = SEM_WAITLIST_INITIALIZER, \
+         .hhead = NULL }
+#elif defined(CONFIG_PRIORITY_INHERITANCE)
+/* semcount, flags, waitlist, holder */
 
 #    define NXSEM_INITIALIZER(c, f) \
-       {{(c)}, (f), SEM_WAITLIST_INITIALIZER, SEMHOLDER_INITIALIZER}
-#  endif
+       { .val = {(c)}, .flags = (f), .waitlist = SEM_WAITLIST_INITIALIZER, \
+         .holder = SEMHOLDER_INITIALIZER }
 #else /* CONFIG_PRIORITY_INHERITANCE */
 /* semcount, flags, waitlist */
 
 #  define NXSEM_INITIALIZER(c, f) \
-     {{(c)}, (f), SEM_WAITLIST_INITIALIZER}
+     { .val = {(c)}, .flags = (f), .waitlist = SEM_WAITLIST_INITIALIZER }
 #endif /* CONFIG_PRIORITY_INHERITANCE */
 
 /* Macros to retrieve sem count and to check if nxsem is mutex */

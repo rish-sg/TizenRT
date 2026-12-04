@@ -58,7 +58,8 @@ int pm_domain_unregister(struct pm_domain_s *domain)
 	 * timeout executes correctly
 	 */
 	if (domain->wdog) {
-		wd_delete(domain->wdog);
+		wd_cancel(domain->wdog);
+		kmm_free(domain->wdog);
 		domain->wdog = NULL;
 	}
 
