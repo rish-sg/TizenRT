@@ -102,10 +102,18 @@ retry:
 
 	/* Now we need call leave_critical_section() repeatedly to get the irqcount
 	 * to zero, freeing all global spinlocks that enforce the critical section.
+	 *
+	 * NOTE: the interrupt state passed to leave_critical_section() must be
+	 * a privileged CPSR captured here, NOT regs[REG_CPSR]: in a protected
+	 * build the saved context belongs to a task that runs in USER mode
+	 * (CPSR 0x70 on this platform), and leave_critical_section() restores
+	 * the full CPSR (msr CPSR_c) - restoring it would drop this kernel
+	 * trampoline into USER mode and the next instruction fetch from the
+	 * privileged-only kernel XIP page aborts (prefetch abort, ifsr=0xd).
 	 */
 
 	while (rtcb->irqcount > 0) {
-		leave_critical_section(regs[REG_CPSR]);
+		leave_critical_section(up_irq_save());
 	}
 #endif /* CONFIG_SMP */
 
@@ -151,7 +159,7 @@ retry:
 	if (!sq_empty(&rtcb->sigpendactionq) &&
 	    (rtcb->flags & TCB_FLAG_SIGNAL_ACTION) == 0) {
 #ifdef CONFIG_SMP
-		leave_critical_section(regs[REG_CPSR]);
+		leave_critical_section(up_irq_save());
 #endif
 		goto retry;
 	}
