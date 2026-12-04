@@ -70,6 +70,7 @@ struct sigstress_env_s {
 
 int sigstress_pool(void);
 int sigstress_migrate(void);
+int sigstress_migrate1(void);
 int sigstress_boundary(void);
 int sigstress_nested(void);
 int sigstress_sleeping(void);

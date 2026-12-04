@@ -61,6 +61,7 @@ struct sigstress_case_s {
 static const struct sigstress_case_s g_sigstress_cases[] = {
 	{"pool", sigstress_pool},
 	{"migrate", sigstress_migrate},
+	{"migrate1", sigstress_migrate1},
 	{"boundary", sigstress_boundary},
 	{"nested", sigstress_nested},
 	{"sleeping", sigstress_sleeping},
@@ -104,7 +105,7 @@ int sigstress_main(int argc, char *argv[])
 		}
 
 		printf("sigstress: unknown test '%s'\n", argv[1]);
-		printf("available tests: pool migrate boundary nested sleeping ps\n");
+		printf("available tests: pool migrate migrate1 boundary nested sleeping ps\n");
 		return 2;
 	}
 

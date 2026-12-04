@@ -52,6 +52,7 @@
 
 static volatile sig_atomic_t g_migr_delivered;
 static volatile int g_migr_done;
+static volatile int g_migr_kill_errors;
 
 /****************************************************************************
  * Private Functions
@@ -102,7 +103,9 @@ static void *migr_sender(void *arg)
 	int i;
 
 	for (i = 0; i < SIGTEST_MIGR_ITER && !g_migr_done; i++) {
-		pthread_kill(tid, SIGTEST_BASE);
+		if (pthread_kill(tid, SIGTEST_BASE) != 0) {
+			g_migr_kill_errors++;
+		}
 
 		if ((i & 0x7f) == 0x7f) {
 			usleep(100);
@@ -133,7 +136,7 @@ static void *migr_mover(void *arg)
  * Public Functions
  ****************************************************************************/
 
-int sigstress_migrate(void)
+static int migr_run(int use_mover)
 {
 	struct sigstress_env_s env;
 	struct sigaction sa;
@@ -148,6 +151,7 @@ int sigstress_migrate(void)
 	memset(&env, 0, sizeof(env));
 	g_migr_delivered = 0;
 	g_migr_done = 0;
+	g_migr_kill_errors = 0;
 
 	sa.sa_sigaction = migr_handler;
 	sa.sa_flags = SA_SIGINFO;
@@ -170,11 +174,19 @@ int sigstress_migrate(void)
 	CPU_SET(SIGTEST_CPU0, &set);
 	pthread_attr_setaffinity_np(&attr, sizeof(cpu_set_t), &set);
 	pthread_create(&sender, &attr, migr_sender, (void *)receiver);
-	pthread_create(&mover, &attr, migr_mover, (void *)receiver);
+
+	if (use_mover) {
+		pthread_create(&mover, &attr, migr_mover, (void *)receiver);
+	}
+
 	pthread_attr_destroy(&attr);
 
 	pthread_join(sender, NULL);
-	pthread_join(mover, NULL);
+
+	if (use_mover) {
+		pthread_join(mover, NULL);
+	}
+
 	pthread_join(receiver, NULL);
 
 	expected = SIGTEST_MIGR_ITER;
@@ -189,7 +201,32 @@ int sigstress_migrate(void)
 		nerrors++;
 	}
 
-	printf("  migrate: delivered %d/%d, progress %d/%d\n",
-		   g_migr_delivered, expected, env.progress, expected - 1);
+	if (g_migr_kill_errors != 0) {
+		printf("  %d kills returned an error\n", g_migr_kill_errors);
+		nerrors++;
+	}
+
+	printf("  migrate%s: delivered %d/%d, progress %d/%d, kill errors %d\n",
+		   use_mover ? "" : "1",
+		   g_migr_delivered, expected, env.progress, expected - 1,
+		   g_migr_kill_errors);
 	return nerrors;
+}
+
+int sigstress_migrate(void)
+{
+	return migr_run(1);
+}
+
+/* migrate1: identical to migrate but without the affinity-flipping
+ * migrator thread.  Isolates the cross-CPU pause arming from the task
+ * migration churn: if migrate1 passes while migrate fails, the
+ * interaction between scheduler-initiated task migration and the signal
+ * arming path is at fault; if migrate1 also fails, the plain cross-CPU
+ * arming path is.
+ */
+
+int sigstress_migrate1(void)
+{
+	return migr_run(0);
 }
