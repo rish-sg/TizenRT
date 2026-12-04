@@ -65,7 +65,15 @@ static void migr_handler(int signo, siginfo_t *info, void *context)
 static void *migr_receiver(void *arg)
 {
 	struct sigstress_env_s *env = (struct sigstress_env_s *)arg;
+	sigset_t unblock;
 	int i;
+
+	/* Clear the inherited all-blocked mask (binary manager spawns tasks
+	 * with sigfillset) or the kills from the sender stay pending forever.
+	 */
+
+	sigemptyset(&unblock);
+	sigprocmask(SIG_SETMASK, &unblock, NULL);
 
 	for (i = 0; i < SIGTEST_MIGR_ITER; i++) {
 		/* Syscall storm: each getpid() enters and leaves the kernel via
