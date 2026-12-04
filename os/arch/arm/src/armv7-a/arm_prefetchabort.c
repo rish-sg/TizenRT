@@ -48,8 +48,12 @@
 #include <debug.h>
 
 #include <tinyara/irq.h>
+#include <tinyara/security_level.h>
 #ifdef CONFIG_LEGACY_PAGING
 #  include <tinyara/page.h>
+#endif
+#ifdef CONFIG_SYSTEM_REBOOT_REASON
+#  include <arch/reboot_reason.h>
 #endif
 
 #include "mmu.h"
@@ -121,8 +125,18 @@ uint32_t *arm_prefetchabort(uint32_t *regs, uint32_t ifar, uint32_t ifsr)
 
 		pg_miss();
 	} else {
-		_alert("Prefetch abort. PC: %08" PRIx32 " IFAR: %08" PRIx32
-		       " IFSR: %08" PRIx32 "\n", regs[REG_PC], ifar, ifsr);
+		/* Do not print the abort detail if the security level is
+		 * high. */
+
+		if (!IS_SECURE_STATE()) {
+			_alert("Prefetch abort. PC: %08" PRIx32 " IFAR: %08" PRIx32
+			       " IFSR: %08" PRIx32 "\n", regs[REG_PC], ifar, ifsr);
+		}
+
+#ifdef CONFIG_SYSTEM_REBOOT_REASON
+		up_reboot_reason_write_by_addr(regs[REG_PC], REBOOT_SYSTEM_PREFETCHABORT);
+#endif
+
 		PANIC_WITH_REGS("panic", regs);
 	}
 
@@ -143,61 +157,75 @@ uint32_t *arm_prefetchabort(uint32_t *regs, uint32_t ifar, uint32_t ifsr)
 	tcb->xcp.regs = regs;
 	up_set_interrupt_context(true);
 
-	/* Crash -- possibly showing diagnostic debug information. */
+	/* Crash -- possibly showing diagnostic debug information, but not
+	 * if the security level is high. */
 
-	lowsyslog("<PA>pc=%08x ifar=%08x ifsr=%08x lr=%08x sp=%08x\n",
-		  (unsigned)regs[REG_PC], (unsigned)ifar, (unsigned)ifsr,
-		  (unsigned)regs[REG_LR], (unsigned)regs[REG_SP]);
-	lowsyslog("<PA>r0=%08x r1=%08x r2=%08x r3=%08x r12=%08x\n",
-		  (unsigned)regs[REG_R0], (unsigned)regs[REG_R1],
-		  (unsigned)regs[REG_R2], (unsigned)regs[REG_R3],
-		  (unsigned)regs[REG_R12]);
+	/* Crash -- possibly showing diagnostic debug information, but not
+	 * if the security level is high. */
+
+	if (!IS_SECURE_STATE()) {
+		lowsyslog("<PA>pc=%08x ifar=%08x ifsr=%08x lr=%08x sp=%08x\n",
+			  (unsigned)regs[REG_PC], (unsigned)ifar, (unsigned)ifsr,
+			  (unsigned)regs[REG_LR], (unsigned)regs[REG_SP]);
+		lowsyslog("<PA>r0=%08x r1=%08x r2=%08x r3=%08x r12=%08x\n",
+			  (unsigned)regs[REG_R0], (unsigned)regs[REG_R1],
+			  (unsigned)regs[REG_R2], (unsigned)regs[REG_R3],
+			  (unsigned)regs[REG_R12]);
 
 #ifdef CONFIG_APP_BINARY_SEPARATION
-	{
-		FAR uint32_t *l1;
-		uint32_t ttbr0;
-		uint32_t l1e;
-		uint32_t l1idx = (regs[REG_PC] >> 20) & 0xfff;
-		uint32_t l2idx = (regs[REG_PC] & 0x000ff000) >> 12;
+		{
+			FAR uint32_t *l1;
+			uint32_t ttbr0;
+			uint32_t l1e;
+			uint32_t l1idx = (regs[REG_PC] >> 20) & 0xfff;
+			uint32_t l2idx = (regs[REG_PC] & 0x000ff000) >> 12;
 
-		__asm__ __volatile__("mrc p15, 0, %0, c2, c0, 0" : "=r"(ttbr0));
+			__asm__ __volatile__("mrc p15, 0, %0, c2, c0, 0" : "=r"(ttbr0));
 
-		lowsyslog("<PA>cpu=%d pgtbl=%08x ttbr0=%08x\n",
-			  (int)this_cpu(), (unsigned)(uintptr_t)tcb->pgtbl, ttbr0);
+			lowsyslog("<PA>cpu=%d pgtbl=%08x ttbr0=%08x\n",
+				  (int)this_cpu(), (unsigned)(uintptr_t)tcb->pgtbl, ttbr0);
 
-		/* L1/L2 entries for the faulting address in the table in use */
+			/* L1/L2 entries for the faulting address in the table in use */
 
-		l1 = (FAR uint32_t *)(ttbr0 & ~0x3fff);
-		l1e = l1[l1idx];
-		lowsyslog("<PA>use L1[%03x]=%08x", l1idx, l1e);
-		if ((l1e & PMD_TYPE_MASK) == PMD_TYPE_PTE) {
-			lowsyslog(" L2[%03x]=%08x\n", l2idx,
-				  ((FAR uint32_t *)(l1e & PMD_PTE_PADDR_MASK))[l2idx]);
-		} else {
-			lowsyslog(" (section/unmapped)\n");
+			l1 = (FAR uint32_t *)(ttbr0 & ~0x3fff);
+			l1e = l1[l1idx];
+			lowsyslog("<PA>use L1[%03x]=%08x", l1idx, l1e);
+			if ((l1e & PMD_TYPE_MASK) == PMD_TYPE_PTE) {
+				lowsyslog(" L2[%03x]=%08x\n", l2idx,
+					  ((FAR uint32_t *)(l1e & PMD_PTE_PADDR_MASK))[l2idx]);
+			} else {
+				lowsyslog(" (section/unmapped)\n");
+			}
+
+			/* Same entries in the OS L1 page table */
+
+			l1 = (FAR uint32_t *)PGTABLE_BASE_VADDR;
+			l1e = l1[l1idx];
+			lowsyslog("<PA>os  L1[%03x]=%08x", l1idx, l1e);
+			if ((l1e & PMD_TYPE_MASK) == PMD_TYPE_PTE) {
+				lowsyslog(" L2[%03x]=%08x\n", l2idx,
+					  ((FAR uint32_t *)(l1e & PMD_PTE_PADDR_MASK))[l2idx]);
+			} else {
+				lowsyslog(" (section/unmapped)\n");
+			}
 		}
-
-		/* Same entries in the OS L1 page table */
-
-		l1 = (FAR uint32_t *)PGTABLE_BASE_VADDR;
-		l1e = l1[l1idx];
-		lowsyslog("<PA>os  L1[%03x]=%08x", l1idx, l1e);
-		if ((l1e & PMD_TYPE_MASK) == PMD_TYPE_PTE) {
-			lowsyslog(" L2[%03x]=%08x\n", l2idx,
-				  ((FAR uint32_t *)(l1e & PMD_PTE_PADDR_MASK))[l2idx]);
-		} else {
-			lowsyslog(" (section/unmapped)\n");
-		}
-	}
 #endif
 
-	_alert("Prefetch abort. PC: %08" PRIx32 " IFAR: %08" PRIx32 " IFSR: %08"
-	       PRIx32 "\n", regs[REG_PC], ifar, ifsr);
+		_alert("Prefetch abort. PC: %08" PRIx32 " IFAR: %08" PRIx32 " IFSR: %08"
+		       PRIx32 "\n", regs[REG_PC], ifar, ifsr);
+	}
+
+#ifdef CONFIG_SYSTEM_REBOOT_REASON
+	up_reboot_reason_write_by_addr(regs[REG_PC], REBOOT_SYSTEM_PREFETCHABORT);
+#endif
 
 	if (FSR_FAULT(ifsr) == FSR_FAULT_DEBUG) {
 		arm_dbgmonitor(0, (void *)regs[REG_PC], regs);
 	} else {
+#ifdef CONFIG_SYSTEM_REBOOT_REASON
+		up_reboot_reason_write_by_addr(regs[REG_PC], REBOOT_SYSTEM_PREFETCHABORT);
+#endif
+
 		PANIC_WITH_REGS("panic", regs);
 	}
 
