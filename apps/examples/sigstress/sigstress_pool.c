@@ -76,6 +76,15 @@ int sigstress_pool(void)
 	union sigval value;
 	int i;
 	int nerrors = 0;
+	sigset_t unblock;
+
+	/* Tasks spawned through the binary manager run with all signals
+	 * blocked (sigfillset).  Clear the mask or every signal stays
+	 * pending forever.
+	 */
+
+	sigemptyset(&unblock);
+	sigprocmask(SIG_SETMASK, &unblock, NULL);
 
 	memset((void *)g_pool_seen, 0, sizeof(g_pool_seen));
 	g_pool_total = 0;

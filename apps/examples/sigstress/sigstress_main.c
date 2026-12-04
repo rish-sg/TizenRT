@@ -85,6 +85,13 @@ int sigstress_main(int argc, char *argv[])
 	printf("\n=== sigstress: signal delivery regression suite ===\n");
 
 	if (argc > 1) {
+		if (strcmp(argv[1], "all") == 0 || strcmp(argv[1], "-h") == 0) {
+			argv[1] = NULL;   /* "all" is the default behavior */
+			argc = 1;
+		}
+	}
+
+	if (argc > 1) {
 		for (i = 0; i < (int)SIGSTRESS_NCASES; i++) {
 			if (strcmp(g_sigstress_cases[i].name, argv[1]) == 0) {
 				int nerrors = g_sigstress_cases[i].run();

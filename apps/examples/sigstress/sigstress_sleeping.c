@@ -59,7 +59,15 @@ static void slp_handler(int signo, siginfo_t *info, void *context)
 
 static void *slp_receiver(void *arg)
 {
+	sigset_t unblock;
 	int r;
+
+	/* Clear the inherited all-blocked mask (binary manager spawns tasks
+	 * with sigfillset) or the kills from the sender stay pending forever.
+	 */
+
+	sigemptyset(&unblock);
+	sigprocmask(SIG_SETMASK, &unblock, NULL);
 
 	for (r = 0; r < SIGTEST_SLP_ROUNDS; r++) {
 		while (sem_wait(&g_slp_sem) != 0) {
