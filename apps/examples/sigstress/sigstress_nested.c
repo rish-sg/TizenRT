@@ -35,6 +35,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <signal.h>
+#include <errno.h>
 #include "sigstress.h"
 
 /****************************************************************************
@@ -63,7 +64,9 @@ static void nested_outer_handler(int signo, siginfo_t *info, void *context)
 		 * handler must run before this handler returns (true nesting).
 		 */
 
-		raise(SIGRTMIN + 1);
+		if (raise(SIGRTMIN + 1) != 0) {
+			printf("  raise(SIGRTMIN+1) failed: %d\n", errno);
+		}
 	}
 
 	g_nested_outer_hits++;
@@ -77,7 +80,16 @@ static void nested_outer_handler(int signo, siginfo_t *info, void *context)
 int sigstress_nested(void)
 {
 	struct sigaction sa;
+	sigset_t unblock;
 	int nerrors = 0;
+
+	/* Tasks spawned through the binary manager run with all signals
+	 * blocked (sigfillset).  Clear the mask or every signal stays
+	 * pending forever.
+	 */
+
+	sigemptyset(&unblock);
+	sigprocmask(SIG_SETMASK, &unblock, NULL);
 
 	g_nested_depth = 0;
 	g_nested_inner_hits = 0;

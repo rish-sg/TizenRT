@@ -67,8 +67,16 @@ static void bndry_handler(int signo, siginfo_t *info, void *context)
 static void *bndry_receiver(void *arg)
 {
 	struct timespec ts;
+	sigset_t unblock;
 	int i;
 	int rc;
+
+	/* Clear the inherited all-blocked mask (binary manager spawns tasks
+	 * with sigfillset) or the kills from the sender stay pending forever.
+	 */
+
+	sigemptyset(&unblock);
+	sigprocmask(SIG_SETMASK, &unblock, NULL);
 
 	for (i = 0; i < SIGTEST_BNDRY_ITER; i++) {
 		switch (i & 3) {
@@ -168,6 +176,12 @@ int sigstress_boundary(void)
 	if (g_bndry_syscall_errors != 0) {
 		printf("  %d syscalls returned wrong results after signal resume\n",
 			   g_bndry_syscall_errors);
+		nerrors++;
+	}
+
+	if (g_bndry_delivered != SIGTEST_BNDRY_ITER) {
+		printf("  delivered %d of %d signals\n",
+			   g_bndry_delivered, SIGTEST_BNDRY_ITER);
 		nerrors++;
 	}
 
