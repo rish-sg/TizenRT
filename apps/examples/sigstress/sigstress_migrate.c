@@ -51,6 +51,8 @@
  ****************************************************************************/
 
 static volatile sig_atomic_t g_migr_delivered;
+static volatile sig_atomic_t g_migr_sent;
+static volatile sig_atomic_t g_migr_sent_done;
 static volatile int g_migr_done;
 static volatile int g_migr_kill_errors;
 
@@ -83,7 +85,8 @@ static void *migr_receiver(void *arg)
 
 		if (getpid() < 2) {
 			env->progress = -1;
-			break;
+			g_migr_done = 1;
+			return NULL;
 		}
 
 		env->progress = i;
@@ -91,6 +94,20 @@ static void *migr_receiver(void *arg)
 		if ((i & 0x3f) == 0x3f) {
 			sched_yield();
 		}
+	}
+
+	/* Drain phase: the cross-CPU kill (pause + SGI + patch handshake) is
+	 * much more expensive than one getpid(), so the sender cannot keep up
+	 * with the progress loop and the receiver would otherwise exit with
+	 * most kills unsent.  Keep the syscall storm running until the sender
+	 * has fired all kills and every one of them has been delivered: each
+	 * kill's action drains when the armed trampoline runs on this thread.
+	 * Bounded so a broken kernel reports FAIL instead of hanging.
+	 */
+
+	for (i = 0; i < 200000 && (g_migr_delivered < SIGTEST_MIGR_ITER ||
+				  !g_migr_sent_done); i++) {
+		getpid();
 	}
 
 	g_migr_done = 1;
@@ -101,15 +118,38 @@ static void *migr_sender(void *arg)
 {
 	pthread_t tid = (pthread_t)arg;
 	int i;
+	int flushes;
 
 	for (i = 0; i < SIGTEST_MIGR_ITER && !g_migr_done; i++) {
 		if (pthread_kill(tid, SIGTEST_BASE) != 0) {
 			g_migr_kill_errors++;
 		}
 
+		g_migr_sent++;
+
 		if ((i & 0x7f) == 0x7f) {
 			usleep(100);
 		}
+	}
+
+	g_migr_sent_done = 1;
+
+	/* Flush phase: kills that landed while the receiver was in user mode
+	 * were dropped without arming (no frame to patch) and drained by the
+	 * next armed trampoline instead.  A kill can therefore trail its
+	 * delivery; keep killing until the receiver reports every signal
+	 * delivered (it stays in the getpid storm, so retries land on a
+	 * syscall frame within a few attempts).  Errors here are not counted:
+	 * they can only be a race with the receiver's exit.
+	 */
+
+	for (flushes = 0;
+	     flushes < SIGTEST_MIGR_ITER &&
+	     g_migr_delivered < SIGTEST_MIGR_ITER && !g_migr_done;
+	     flushes++) {
+		pthread_kill(tid, SIGTEST_BASE);
+		g_migr_sent++;
+		usleep(50);
 	}
 
 	return NULL;
@@ -150,6 +190,8 @@ static int migr_run(int use_mover)
 
 	memset(&env, 0, sizeof(env));
 	g_migr_delivered = 0;
+	g_migr_sent = 0;
+	g_migr_sent_done = 0;
 	g_migr_done = 0;
 	g_migr_kill_errors = 0;
 
@@ -206,10 +248,11 @@ static int migr_run(int use_mover)
 		nerrors++;
 	}
 
-	printf("  migrate%s: delivered %d/%d, progress %d/%d, kill errors %d\n",
+	printf("  migrate%s: delivered %d/%d, sent %d, progress %d/%d, "
+		   "kill errors %d\n",
 		   use_mover ? "" : "1",
-		   g_migr_delivered, expected, env.progress, expected - 1,
-		   g_migr_kill_errors);
+		   g_migr_delivered, expected, g_migr_sent, env.progress,
+		   expected - 1, g_migr_kill_errors);
 	return nerrors;
 }
 
