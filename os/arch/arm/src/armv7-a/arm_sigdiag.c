@@ -74,6 +74,18 @@ void arm_sigdiag(int ev, uintptr_t a, uintptr_t b, uintptr_t c)
 	g_sigdiag[i].a    = (uint32_t)a;
 	g_sigdiag[i].b    = (uint32_t)b;
 	g_sigdiag[i].c    = (uint32_t)c;
+
+	/* Throttled live stream: every 512th event goes to the console so a
+	 * livelock (hang without abort) shows its repeating event cycle in
+	 * the serial log without flooding normal runs.
+	 */
+
+	if ((g_sigdiag_idx & (SIGDIAG_N * 8 - 1)) == 0) {
+		lowsyslog("<SDT> %u c%u e%u %08x %08x %08x\n",
+			  (unsigned)g_sigdiag_idx, (unsigned)g_sigdiag[i].cpu,
+			  (unsigned)ev, (unsigned)a, (unsigned)b, (unsigned)c);
+	}
+
 	up_irq_restore(flags);
 }
 
