@@ -101,6 +101,22 @@ void up_schedule_sigaction(struct tcb_s *tcb)
 	sinfo("tcb=%p, rtcb=%p current_regs=%p\n", tcb, this_task(),
 	      this_task()->xcp.regs);
 
+	/* Refuse to arm a context whose PC points into the trampoline: that
+	 * frame belongs to a signal delivery still in flight (the task was
+	 * preempted mid-delivery, or is about to restore inside
+	 * arm_sigdeliver()).  Duplicating it would later restore the task
+	 * into the middle of the trampoline after its state was torn down
+	 * (sigdeliver cleared), re-running the delivery with corrupt
+	 * registers.  Leave the armed sigdeliver as-is: the in-flight
+	 * delivery drains the queued action, and the syscall-return hook
+	 * re-arms a valid frame afterwards.
+	 */
+
+	if (tcb->xcp.regs != NULL &&
+	    arm_pc_in_sigdeliver(tcb->xcp.regs[REG_PC])) {
+		return;
+	}
+
 	/* Save the return lr and cpsr and one scratch register.  These
 	 * will be restored by the signal trampoline after the signals
 	 * have been delivered.

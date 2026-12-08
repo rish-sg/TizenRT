@@ -186,6 +186,24 @@ retry:
 #endif
 
 	rtcb->xcp.regs = rtcb->xcp.saved_regs;
+
+	/* Sanity: a restore context must never be a frame we armed (vectored
+	 * to the trampoline) - that signature means an armed frame leaked
+	 * into the restore path and the task is about to resume with the
+	 * trampoline's CPSR and corrupt registers.  Turn it into an
+	 * attributed panic instead of a mysterious user-space abort.
+	 */
+
+	if (rtcb->xcp.regs != NULL &&
+	    arm_pc_in_sigdeliver(rtcb->xcp.regs[REG_PC])) {
+		lowsyslog("<SD> corrupt restore: tcb=%p saved=%p "
+			  "pc=%08x cpsr=%08x (inside trampoline)\n",
+			  rtcb, rtcb->xcp.regs,
+			  (unsigned)rtcb->xcp.regs[REG_PC],
+			  (unsigned)rtcb->xcp.regs[REG_CPSR]);
+		PANIC_WITH_REGS("sigdeliver restore", rtcb->xcp.regs);
+	}
+
 	arm_fullcontextrestore();
 	UNUSED(regs);
 }
