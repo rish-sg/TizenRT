@@ -105,8 +105,8 @@ static void *migr_receiver(void *arg)
 	 * Bounded so a broken kernel reports FAIL instead of hanging.
 	 */
 
-	for (i = 0; i < 200000 && (g_migr_delivered < SIGTEST_MIGR_ITER ||
-				  !g_migr_sent_done); i++) {
+	for (i = 0; i < 200000 && (!g_migr_sent_done ||
+				  g_migr_delivered < g_migr_sent); i++) {
 		getpid();
 	}
 
@@ -123,9 +123,9 @@ static void *migr_sender(void *arg)
 	for (i = 0; i < SIGTEST_MIGR_ITER && !g_migr_done; i++) {
 		if (pthread_kill(tid, SIGTEST_BASE) != 0) {
 			g_migr_kill_errors++;
+		} else {
+			g_migr_sent++;
 		}
-
-		g_migr_sent++;
 
 		if ((i & 0x7f) == 0x7f) {
 			usleep(100);
@@ -137,18 +137,21 @@ static void *migr_sender(void *arg)
 	/* Flush phase: kills that landed while the receiver was in user mode
 	 * were dropped without arming (no frame to patch) and drained by the
 	 * next armed trampoline instead.  A kill can therefore trail its
-	 * delivery; keep killing until the receiver reports every signal
-	 * delivered (it stays in the getpid storm, so retries land on a
-	 * syscall frame within a few attempts).  Errors here are not counted:
-	 * they can only be a race with the receiver's exit.
+	 * delivery; keep killing until the receiver has drained every
+	 * outstanding one (it stays in the getpid storm, so retries land on
+	 * a syscall frame within a few attempts).  Only successful kills are
+	 * counted as sent, so the invariant stays exactly delivered == sent:
+	 * no loss and no overshoot past the kill the receiver last saw.
 	 */
 
 	for (flushes = 0;
 	     flushes < SIGTEST_MIGR_ITER &&
-	     g_migr_delivered < SIGTEST_MIGR_ITER && !g_migr_done;
+	     g_migr_delivered < g_migr_sent && !g_migr_done;
 	     flushes++) {
-		pthread_kill(tid, SIGTEST_BASE);
-		g_migr_sent++;
+		if (pthread_kill(tid, SIGTEST_BASE) == 0) {
+			g_migr_sent++;
+		}
+
 		usleep(50);
 	}
 
@@ -232,8 +235,15 @@ static int migr_run(int use_mover)
 	pthread_join(receiver, NULL);
 
 	expected = SIGTEST_MIGR_ITER;
-	if (g_migr_delivered != expected) {
-		printf("  delivered %d of %d signals\n", g_migr_delivered, expected);
+	if (g_migr_sent < expected) {
+		printf("  sender stopped after %d of %d kills\n",
+			   g_migr_sent, expected);
+		nerrors++;
+	}
+
+	if (g_migr_delivered != g_migr_sent) {
+		printf("  delivered %d of %d sent signals\n",
+			   g_migr_delivered, g_migr_sent);
 		nerrors++;
 	}
 
