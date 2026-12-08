@@ -185,6 +185,8 @@ segfault:
 		       PRIx32 "\n", regs[REG_PC], dfar, dfsr);
 	}
 
+	arm_sigdiag_dump();
+
 #ifdef CONFIG_SYSTEM_REBOOT_REASON
 	up_reboot_reason_write_by_addr(regs[REG_PC], REBOOT_SYSTEM_DATAABORT);
 #endif
@@ -232,9 +234,7 @@ uint32_t *arm_dataabort(uint32_t *regs, uint32_t dfar, uint32_t dfsr)
 		       PRIx32 "\n", regs[REG_PC], dfar, dfsr);
 	}
 
-#ifdef CONFIG_SYSTEM_REBOOT_REASON
-	up_reboot_reason_write_by_addr(regs[REG_PC], REBOOT_SYSTEM_DATAABORT);
-#endif
+	arm_sigdiag_dump();
 
 	if (FSR_FAULT(dfsr) == FSR_FAULT_DEBUG) {
 		arm_dbgmonitor(0, (void *)dfar, regs);

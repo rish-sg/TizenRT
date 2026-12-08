@@ -63,6 +63,19 @@
 #include "signal/signal.h"
 #include "mqueue/mqueue.h"
 
+/* Signal-delivery diagnostic ring (arch/arm/src/armv7-a/arm_sigdiag.c) */
+
+void arm_sigdiag(int ev, uintptr_t a, uintptr_t b, uintptr_t c);
+
+/* Event IDs - keep in sync with arch/arm/src/common/arm_internal.h */
+#ifndef SIGDIAG_Q_NEW
+#define SIGDIAG_Q_NEW      1
+#define SIGDIAG_Q_INFL     2
+#define SIGDIAG_IPI_DISP   3
+#define SIGDIAG_IPI_ENTER  4
+#define SIGDIAG_IPI_SKIP   5
+#endif
+
 /****************************************************************************
  * Private Types
  ****************************************************************************/
@@ -100,6 +113,9 @@ static int sig_handler(FAR void *cookie)
 	}
 
 	if (tcb->sigdeliver) {
+		arm_sigdiag(SIGDIAG_IPI_ENTER, (uintptr_t)tcb,
+			    (uintptr_t)this_cpu(), (uintptr_t)tcb->task_state);
+
 		/* Patch the target's context only when the frame is one this CPU
 		 * can validly redirect: either the task is blocked/ready (dormant
 		 * context) or it is actually running HERE (the SMP-call IRQ has
@@ -114,6 +130,9 @@ static int sig_handler(FAR void *cookie)
 		    tcb->cpu == this_cpu()) {
 			up_schedule_sigaction(tcb);
 		} else {
+			arm_sigdiag(SIGDIAG_IPI_SKIP, (uintptr_t)tcb,
+				    (uintptr_t)tcb->cpu,
+				    (uintptr_t)tcb->task_state);
 		}
 	}
 
@@ -189,6 +208,10 @@ static int nxsig_queue_action(FAR struct tcb_s *stcb,
 				if (cpu != me && stcb->task_state == TSTATE_TASK_RUNNING) {
 					struct sig_arg_s arg;
 
+					arm_sigdiag(SIGDIAG_Q_NEW, (uintptr_t)stcb,
+						    (uintptr_t)stcb->cpu,
+						    (uintptr_t)stcb->task_state);
+
 					if ((stcb->flags & TCB_FLAG_CPU_LOCKED) != 0) {
 						arg.need_restore   = false;
 					} else {
@@ -197,11 +220,16 @@ static int nxsig_queue_action(FAR struct tcb_s *stcb,
 					}
 
 					arg.pid = stcb->pid;
+					arm_sigdiag(SIGDIAG_IPI_DISP, (uintptr_t)stcb,
+						    (uintptr_t)stcb->cpu, 0);
 					nxsched_smp_call_single(stcb->cpu, sig_handler, &arg);
 				} else
 #endif
 				{
 					stcb->sigdeliver = nxsig_deliver;
+					arm_sigdiag(SIGDIAG_Q_NEW, (uintptr_t)stcb,
+						    (uintptr_t)stcb->cpu,
+						    (uintptr_t)stcb->task_state);
 					if (stcb == this_task() && !up_interrupt_context()) {
 						/* In this case just deliver the signal now. */
 
@@ -212,6 +240,9 @@ static int nxsig_queue_action(FAR struct tcb_s *stcb,
 					}
 				}
 			} else {
+				arm_sigdiag(SIGDIAG_Q_INFL, (uintptr_t)stcb,
+					    (uintptr_t)stcb->cpu,
+					    (uintptr_t)stcb->task_state);
 			}
 		}
 	}

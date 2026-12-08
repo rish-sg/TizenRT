@@ -215,6 +215,8 @@ uint32_t *arm_prefetchabort(uint32_t *regs, uint32_t ifar, uint32_t ifsr)
 		       PRIx32 "\n", regs[REG_PC], ifar, ifsr);
 	}
 
+	arm_sigdiag_dump();
+
 #ifdef CONFIG_SYSTEM_REBOOT_REASON
 	up_reboot_reason_write_by_addr(regs[REG_PC], REBOOT_SYSTEM_PREFETCHABORT);
 #endif

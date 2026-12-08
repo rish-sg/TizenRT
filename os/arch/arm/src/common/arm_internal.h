@@ -318,6 +318,27 @@ static inline int arm_pc_in_sigdeliver(uintptr_t pc)
 	return (pc >= base) && (pc < base + CONFIG_ARM_SIGDELIVER_TRAMP_SIZE);
 }
 
+/* Signal-delivery diagnostic ring (arm_sigdiag.c) */
+
+/* Event identifiers for arm_sigdiag() */
+#define SIGDIAG_Q_NEW      1  /* queue_action arms:      a=tcb b=cpu c=state  */
+#define SIGDIAG_Q_INFL     2  /* queue while armed:      a=tcb b=cpu c=state  */
+#define SIGDIAG_IPI_DISP   3  /* smp_call dispatched:    a=tcb b=cpu          */
+#define SIGDIAG_IPI_ENTER  4  /* sig_handler IPI entry:  a=tcb b=cpu c=state  */
+#define SIGDIAG_IPI_SKIP   5  /* sig_handler skip:       a=tcb b=cpu c=state  */
+#define SIGDIAG_ARM_REFUSE 6  /* arm refused:            a=regs b=pc c=lr     */
+#define SIGDIAG_ARM_OK     7  /* armed:                  a=saved b=new c=pc   */
+#define SIGDIAG_HOOK_HIT   8  /* svc hook re-arm:        a=regs b=pc c=lr     */
+#define SIGDIAG_TRAMP_ENT  9  /* trampoline entry:       a=rtcb b=saved c=irqcnt */
+#define SIGDIAG_TRAMP_DEL 10  /* sigdeliver=NULL:        a=0                  */
+#define SIGDIAG_TRAMP_RESTR 11/* pre-restore:            a=saved b=pc c=cpsr */
+#define SIGDIAG_RESTR_BAD 12  /* corrupt restore panic:  a=saved b=pc c=cpsr */
+#define SIGDIAG_NSIG_ITER 13  /* nxsig_deliver iter:     a=sigq b=signo c=flags */
+#define SIGDIAG_NSIG_BUSY 14  /* nxsig_deliver busy:     a=flags              */
+
+void arm_sigdiag(int ev, uintptr_t a, uintptr_t b, uintptr_t c);
+void arm_sigdiag_dump(void);
+
 /* Power management *********************************************************/
 
 #ifdef CONFIG_PM
