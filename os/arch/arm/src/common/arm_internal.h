@@ -300,6 +300,24 @@ uint32_t *arm_decodeirq(uint32_t *regs);
 
 void arm_sigdeliver(void);
 
+/* True when a saved context's PC points into arm_sigdeliver(): the frame
+ * belongs to a signal delivery that is still in flight.  Arming such a
+ * frame would later restore the task into the middle of the trampoline,
+ * re-entering the delivery after its state was torn down (sigdeliver
+ * cleared, irqcount restored) with corrupt registers.
+ */
+
+#ifndef CONFIG_ARM_SIGDELIVER_TRAMP_SIZE
+#define CONFIG_ARM_SIGDELIVER_TRAMP_SIZE 0x300
+#endif
+
+static inline int arm_pc_in_sigdeliver(uintptr_t pc)
+{
+	uintptr_t base = (uintptr_t)arm_sigdeliver;
+
+	return (pc >= base) && (pc < base + CONFIG_ARM_SIGDELIVER_TRAMP_SIZE);
+}
+
 /* Power management *********************************************************/
 
 #ifdef CONFIG_PM
