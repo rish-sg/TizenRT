@@ -301,7 +301,7 @@ uint32_t *arm_syscall(uint32_t *regs)
 		if (rtcb->sigdeliver != NULL &&
 			(rtcb->flags & TCB_FLAG_SIGNAL_ACTION) == 0 &&
 			!sq_empty(&rtcb->sigpendactionq) &&
-			regs_in[REG_PC] != (uint32_t)arm_sigdeliver) {
+			!arm_pc_in_sigdeliver(regs_in[REG_PC])) {
 			rtcb->xcp.regs       = regs_in;
 			rtcb->xcp.saved_regs = regs_in;
 			up_schedule_sigaction(rtcb);
