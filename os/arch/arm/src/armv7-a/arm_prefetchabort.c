@@ -194,6 +194,7 @@ uint32_t *arm_prefetchabort(uint32_t *regs, uint32_t ifar, uint32_t ifsr)
 
 	_alert("Prefetch abort. PC: %08" PRIx32 " IFAR: %08" PRIx32 " IFSR: %08"
 	       PRIx32 "\n", regs[REG_PC], ifar, ifsr);
+	arm_sigdiag_dump();
 
 	if (FSR_FAULT(ifsr) == FSR_FAULT_DEBUG) {
 		arm_dbgmonitor(0, (void *)regs[REG_PC], regs);

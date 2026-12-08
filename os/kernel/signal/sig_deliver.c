@@ -56,6 +56,16 @@
 
 #include "signal/signal.h"
 
+/* Signal-delivery diagnostic ring (arch/arm/src/armv7-a/arm_sigdiag.c) */
+
+void arm_sigdiag(int ev, uintptr_t a, uintptr_t b, uintptr_t c);
+
+/* Event IDs - keep in sync with arch/arm/src/common/arm_internal.h */
+#ifndef SIGDIAG_NSIG_ITER
+#define SIGDIAG_NSIG_ITER 13
+#define SIGDIAG_NSIG_BUSY 14
+#endif
+
 /****************************************************************************
  * Public Functions
  ****************************************************************************/
@@ -97,6 +107,8 @@ void nxsig_deliver(FAR struct tcb_s *stcb)
 		if ((stcb->flags & TCB_FLAG_SIGNAL_ACTION) != 0) {
 			/* Yes.. then we must wait for the signal handler to return */
 
+			arm_sigdiag(SIGDIAG_NSIG_BUSY, (uintptr_t)stcb->flags,
+				    0, 0);
 			leave_critical_section(flags);
 			break;
 		}
@@ -114,6 +126,10 @@ void nxsig_deliver(FAR struct tcb_s *stcb)
 		/* Indicate that a signal is being delivered */
 
 		stcb->flags |= TCB_FLAG_SIGNAL_ACTION;
+
+		arm_sigdiag(SIGDIAG_NSIG_ITER, (uintptr_t)sigq,
+			    (uintptr_t)sigq->info.si_signo,
+			    (uintptr_t)stcb->flags);
 
 		sinfo("Deliver signal %d to PID %d\n",
 		      sigq->info.si_signo, stcb->pid);

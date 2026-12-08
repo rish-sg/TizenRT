@@ -86,6 +86,9 @@ void arm_sigdeliver(void)
 
 	board_autoled_on(LED_SIGNAL);
 
+	arm_sigdiag(SIGDIAG_TRAMP_ENT, (uintptr_t)rtcb, (uintptr_t)regs,
+		    (uintptr_t)rtcb->irqcount);
+
 	sinfo("rtcb=%p sigdeliver=%p sigpendactionq.head=%p\n",
 	      rtcb, rtcb->sigdeliver, rtcb->sigpendactionq.head);
 	DEBUGASSERT(rtcb->sigdeliver != NULL);
@@ -176,6 +179,8 @@ retry:
 
 	rtcb->sigdeliver = NULL;  /* Allows next handler to be scheduled */
 
+	arm_sigdiag(SIGDIAG_TRAMP_DEL, 0, 0, 0);
+
 	/* Then restore the correct state for this thread of execution. */
 
 	board_autoled_off(LED_SIGNAL);
@@ -196,6 +201,10 @@ retry:
 
 	if (rtcb->xcp.regs != NULL &&
 	    arm_pc_in_sigdeliver(rtcb->xcp.regs[REG_PC])) {
+		arm_sigdiag(SIGDIAG_RESTR_BAD, (uintptr_t)rtcb->xcp.regs,
+			    (uintptr_t)rtcb->xcp.regs[REG_PC],
+			    (uintptr_t)rtcb->xcp.regs[REG_CPSR]);
+		arm_sigdiag_dump();
 		lowsyslog("<SD> corrupt restore: tcb=%p saved=%p "
 			  "pc=%08x cpsr=%08x (inside trampoline)\n",
 			  rtcb, rtcb->xcp.regs,
@@ -203,6 +212,10 @@ retry:
 			  (unsigned)rtcb->xcp.regs[REG_CPSR]);
 		PANIC_WITH_REGS("sigdeliver restore", rtcb->xcp.regs);
 	}
+
+	arm_sigdiag(SIGDIAG_TRAMP_RESTR, (uintptr_t)rtcb->xcp.regs,
+		    rtcb->xcp.regs ? (uintptr_t)rtcb->xcp.regs[REG_PC] : 0,
+		    rtcb->xcp.regs ? (uintptr_t)rtcb->xcp.regs[REG_CPSR] : 0);
 
 	arm_fullcontextrestore();
 	UNUSED(regs);
