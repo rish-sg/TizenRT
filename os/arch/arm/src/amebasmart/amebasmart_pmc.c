@@ -58,6 +58,7 @@
 #include <task.h>
 #include "freertos_pmu.h"
 #endif
+#include <debug.h>
 /* Include header for DVFS implementation */
 #include <tinyara/pm/pm.h>
 /* NuttX 12.13 sync: pmdbg() macros need debug.h explicitly (TD-BUILD-02) */
