@@ -303,12 +303,31 @@ uint32_t *arm_syscall(uint32_t *regs)
 			!sq_empty(&rtcb->sigpendactionq) &&
 			!arm_pc_in_sigdeliver(regs_in[REG_PC]) &&
 			!arm_pc_in_sigdeliver(regs_in[REG_LR])) {
-			arm_sigdiag(SIGDIAG_HOOK_HIT, (uintptr_t)regs_in,
-				    (uintptr_t)regs_in[REG_PC],
-				    (uintptr_t)regs_in[REG_LR]);
-			rtcb->xcp.regs       = regs_in;
-			rtcb->xcp.saved_regs = regs_in;
-			up_schedule_sigaction(rtcb);
+			if ((regs_in[REG_CPSR] & PSR_MODE_MASK) == PSR_MODE_USR) {
+				arm_sigdiag(SIGDIAG_HOOK_HIT, (uintptr_t)regs_in,
+					    (uintptr_t)regs_in[REG_PC],
+					    (uintptr_t)regs_in[REG_LR]);
+				rtcb->xcp.regs       = regs_in;
+				rtcb->xcp.saved_regs = regs_in;
+				up_schedule_sigaction(rtcb);
+			} else {
+				/* The frame being restored belongs to privileged mode
+				 * (SYS/SVC/IRQ).  That is the signal trampoline
+				 * machinery itself (arm_sigdeliver / nxsig_deliver)
+				 * issuing its own SVCs while sigdeliver is still
+				 * armed and the queue is draining.  Arming such a
+				 * kernel-side frame copies it below the live SVC
+				 * frame on a transient kernel stack which later
+				 * restores as a zeroed context (observed as a
+				 * pc=0 lr=0 all-registers-zero prefetch abort).
+				 * Never redirect privileged frames: the in-flight
+				 * trampoline drains the queue itself.
+				 */
+
+				arm_sigdiag(SIGDIAG_HOOK_PRIV, (uintptr_t)regs_in,
+					    (uintptr_t)regs_in[REG_PC],
+					    (uintptr_t)regs_in[REG_CPSR]);
+			}
 		}
 #endif
 #endif
