@@ -116,7 +116,7 @@ void up_idle(void)
 	 * "fake" timer interrupts. Hopefully, something will wake up.
 	 */
 
-	sched_process_timer();
+	nxsched_process_timer();
 #else
 
 #if defined(CONFIG_PM) && defined(CONFIG_AMEBASMART_IDLE_WFE)

@@ -62,10 +62,12 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <fcntl.h>
+#include <dirent.h>
 #include <assert.h>
 #include <errno.h>
 #include <debug.h>
@@ -73,8 +75,8 @@
 #include <tinyara/kmalloc.h>
 #include <tinyara/fs/fs.h>
 #include <tinyara/fs/procfs.h>
-#include <dirent.h>
 #include <tinyara/clock.h>
+#include <tinyara/irq.h>
 
 #include <tinyara/pm/pm.h>
 
@@ -94,13 +96,14 @@
 // Forward declaration
 struct power_path_template_s;
 struct power_file_s;
+struct power_dir_s;
 
 /* Template structure for a node in the procfs path */
 struct power_path_template_s {
 	const char *name;
 	uint8_t dtype;
 	void (*read)(FAR struct power_file_s *priv, void (*readprint)(const char *, ...));
-	int (*readdir)(FAR struct fs_dirent_s *dir, FAR struct dirent *entry);
+	int (*readdir)(FAR struct power_dir_s *powerdir, FAR struct dirent *entry);
 	const struct power_path_template_s *children;
 };
 
@@ -114,7 +117,7 @@ struct power_path_priv_s {
 };
 
 struct power_dir_s {
-	struct procfs_dir_priv_s base;
+	struct procfs_dir_priv_s base;                  /* Must be first: holds struct fs_dirent_s */
 	struct power_path_priv_s path_priv;
 	FAR dq_entry_t *domain_position;                /* For efficient domain dir reading */
 };
@@ -137,7 +140,6 @@ static ssize_t power_read(FAR struct file *filep, FAR char *buffer, size_t bufle
 static ssize_t power_write(FAR struct file *filep, FAR const char *buffer, size_t buflen);
 
 static int power_dup(FAR const struct file *oldp, FAR struct file *newp);
-static int power_poll(FAR struct file *filep, FAR struct pollfd *fds, bool setup);
 
 static int power_opendir(FAR const char *relpath, FAR struct fs_dirent_s **dir);
 static int power_closedir(FAR struct fs_dirent_s *dir);
@@ -147,8 +149,8 @@ static int power_rewinddir(FAR struct fs_dirent_s *dir);
 static int power_stat(const char *relpath, FAR struct stat *buf);
 
 /* Directory-specific readdir implementations */
-static int power_readdir_common(FAR struct fs_dirent_s *dir, FAR struct dirent *entry);
-static int power_readdir_domains(FAR struct fs_dirent_s *dir, FAR struct dirent *entry);
+static int power_readdir_common(FAR struct power_dir_s *powerdir, FAR struct dirent *entry);
+static int power_readdir_domains(FAR struct power_dir_s *powerdir, FAR struct dirent *entry);
 
 /* File-specific read implementations */
 static void power_read_domains_info(FAR struct power_file_s *priv, void (*readprint)(const char *, ...));
@@ -228,12 +230,12 @@ const struct power_path_template_s g_power_path = {
  * with any compiler.
  */
 
-const struct procfs_operations g_pm_operations = {
+const struct procfs_operations power_procfsoperations = {
 	power_open,	     /* open */
 	power_close,     /* close */
 	power_read,	     /* read */
 	power_write,     /* write */
-	power_poll,      /* poll */
+	NULL,            /* poll */
 
 	power_dup,       /* dup */
 
@@ -591,17 +593,6 @@ static ssize_t power_write(FAR struct file *filep, FAR const char *buffer, size_
 }
 
 /****************************************************************************
- * Name: power_poll
- ****************************************************************************/
-
-static int power_poll(FAR struct file *filep, FAR struct pollfd *fds,
-                      bool setup)
-{
-	/* pm_procfs nodes are not pollable */
-	return -ENOSYS;
-}
-
-/****************************************************************************
  * Name: power_dup
  *
  * Description:
@@ -687,14 +678,9 @@ static int power_opendir(FAR const char *relpath, FAR struct fs_dirent_s **dir)
 
 static int power_closedir(FAR struct fs_dirent_s *dir)
 {
-	FAR struct power_dir_s *priv;
-
 	DEBUGASSERT(dir);
-	priv = (FAR struct power_dir_s *)dir;
 
-	if (priv) {
-		kmm_free(priv);
-	}
+	kmm_free(dir);
 
 	return OK;
 }
@@ -702,9 +688,8 @@ static int power_closedir(FAR struct fs_dirent_s *dir)
 /****************************************************************************
  * Name: power_readdir_common
  ****************************************************************************/
-static int power_readdir_common(FAR struct fs_dirent_s *dir, FAR struct dirent *entry)
+static int power_readdir_common(FAR struct power_dir_s *powerdir, FAR struct dirent *entry)
 {
-	FAR struct power_dir_s *powerdir = (FAR struct power_dir_s *)dir;
 	const struct power_path_template_s *child;
 	
 	if (powerdir && powerdir->path_priv.template) {
@@ -729,9 +714,8 @@ static int power_readdir_common(FAR struct fs_dirent_s *dir, FAR struct dirent *
 /****************************************************************************
  * Name: power_readdir_domains
  ****************************************************************************/
-static int power_readdir_domains(FAR struct fs_dirent_s *dir, FAR struct dirent *entry)
+static int power_readdir_domains(FAR struct power_dir_s *powerdir, FAR struct dirent *entry)
 {
-	FAR struct power_dir_s *powerdir = (FAR struct power_dir_s *)dir;
 	irqstate_t flags;
 
 	/* First, list static entries from the template. */
@@ -773,11 +757,11 @@ static int power_readdir(FAR struct fs_dirent_s *dir, FAR struct dirent *entry)
 {
 	FAR struct power_dir_s *powerdir;
 
-	DEBUGASSERT(dir);
+	DEBUGASSERT(dir && entry);
 	powerdir = (FAR struct power_dir_s *)dir;
 
 	if (powerdir && powerdir->path_priv.template && powerdir->path_priv.template->readdir) {
-		return powerdir->path_priv.template->readdir(dir, entry);
+		return powerdir->path_priv.template->readdir(powerdir, entry);
 	}
 
 	return -ENOSYS; /* Should not happen, indicates a template misconfiguration */
@@ -790,7 +774,7 @@ static int power_readdir(FAR struct fs_dirent_s *dir, FAR struct dirent *entry)
  *
  ****************************************************************************/
 
-static int power_rewinddir(FAR struct fs_dirent_s *dir)
+static int power_rewinddir(struct fs_dirent_s *dir)
 {
 	FAR struct power_dir_s *priv;
 
