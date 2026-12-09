@@ -436,6 +436,12 @@ int up_cpu_start(int cpu)
 
 	DEBUGASSERT(cpu > 0 && cpu < CONFIG_SMP_NCPUS && cpu != this_cpu());
 
+#ifdef CONFIG_SCHED_INSTRUMENTATION
+	/* Notify of the start event */
+
+	sched_note_cpu_start(this_task(), cpu);
+#endif
+
 	/* Power the core on, then boot it at __cpu1_start through PSCI */
 
 	ret = cpu_core_poweron(cpu);
@@ -453,12 +459,6 @@ int up_cpu_start(int cpu)
 	}
 
 	smpllvdbg("Secondary core booted successfully\n");
-
-#ifdef CONFIG_SCHED_INSTRUMENTATION
-	/* Notify of the start event */
-
-	sched_note_cpu_start(this_task(), cpu);
-#endif
 
 	return OK;
 }
