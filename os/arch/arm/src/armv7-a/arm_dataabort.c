@@ -175,6 +175,11 @@ segfault:
 	}
 	_alert("Data abort. PC: %08" PRIx32 " DFAR: %08" PRIx32 " DFSR: %08"
 	       PRIx32 "\n", regs[REG_PC], dfar, dfsr);
+	lowsyslog("<DA>task=%p pid=%d name=%s state=%d sigdeliver=%p "
+		  "irqcount=%d\n",
+		  (unsigned)(uintptr_t)tcb, (int)tcb->pid, tcb->name,
+		  (int)tcb->task_state, tcb->sigdeliver,
+		  (int)tcb->irqcount);
 	arm_sigdiag_dump();
 	PANIC_WITH_REGS("panic", regs);
 	return regs; /* To keep the compiler happy */

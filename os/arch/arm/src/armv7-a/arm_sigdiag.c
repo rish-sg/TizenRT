@@ -49,6 +49,7 @@ struct sigdiag_entry_s {
 
 static struct sigdiag_entry_s g_sigdiag[SIGDIAG_N];
 static volatile uint32_t g_sigdiag_idx;
+static volatile bool g_sigdiag_dumping;
 
 /****************************************************************************
  * Public Functions
@@ -64,8 +65,21 @@ static volatile uint32_t g_sigdiag_idx;
 
 void arm_sigdiag(int ev, uintptr_t a, uintptr_t b, uintptr_t c)
 {
-	irqstate_t flags = up_irq_save();
-	uint32_t i = g_sigdiag_idx++;
+	irqstate_t flags;
+	uint32_t i;
+
+	/* Recording is suppressed while a crash dump prints the ring: the
+	 * dump must describe the window that led to the fault, and events
+	 * appended while the (slow) console dump runs would both extend the
+	 * printed sequence forever and bury the pre-fault history.
+	 */
+
+	if (g_sigdiag_dumping) {
+		return;
+	}
+
+	flags = up_irq_save();
+	i = g_sigdiag_idx++;
 
 	i %= SIGDIAG_N;
 	g_sigdiag[i].seq  = g_sigdiag_idx;
@@ -93,15 +107,22 @@ void arm_sigdiag(int ev, uintptr_t a, uintptr_t b, uintptr_t c)
  * Name: arm_sigdiag_dump
  *
  * Description:
- *   Dump the ring, oldest entry first.
+ *   Dump the ring, oldest entry first.  The ring is snapshotted before
+ *   printing: exactly SIGDIAG_N entries are printed, no matter how many
+ *   events other CPUs append while the dump is running.  Printing runs
+ *   with interrupts disabled on this CPU so the sequence cannot be torn
+ *   by a nested abort on the same CPU.
  *
  ****************************************************************************/
 
 void arm_sigdiag_dump(void)
 {
+	irqstate_t flags = up_irq_save();
 	uint32_t n = g_sigdiag_idx;
 	uint32_t start = n > SIGDIAG_N ? n - SIGDIAG_N : 0;
 	uint32_t i;
+
+	g_sigdiag_dumping = true;
 
 	lowsyslog("<SD> signal delivery ring (n=%u):\n", (unsigned)n);
 	for (i = start; i < n; i++) {
@@ -111,4 +132,7 @@ void arm_sigdiag_dump(void)
 			  (unsigned)e->cpu, (unsigned)e->ev,
 			  (unsigned)e->a, (unsigned)e->b, (unsigned)e->c);
 	}
+
+	g_sigdiag_dumping = false;
+	up_irq_restore(flags);
 }

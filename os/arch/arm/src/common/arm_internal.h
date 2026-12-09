@@ -335,6 +335,7 @@ static inline int arm_pc_in_sigdeliver(uintptr_t pc)
 #define SIGDIAG_RESTR_BAD 12  /* corrupt restore panic:  a=saved b=pc c=cpsr */
 #define SIGDIAG_NSIG_ITER 13  /* nxsig_deliver iter:     a=sigq b=signo c=flags */
 #define SIGDIAG_NSIG_BUSY 14  /* nxsig_deliver busy:     a=flags              */
+#define SIGDIAG_HOOK_PRIV 15  /* hook skipped, priv frame: a=regs b=pc c=cpsr */
 
 void arm_sigdiag(int ev, uintptr_t a, uintptr_t b, uintptr_t c);
 void arm_sigdiag_dump(void);
