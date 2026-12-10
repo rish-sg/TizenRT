@@ -1780,10 +1780,6 @@ CONFIG_EXAMPLES_SIMPLE_FILE_TRANSFER=y
 # CONFIG_EXAMPLES_ST_THINGS is not set
 CONFIG_EXAMPLES_TESTCASE=y
 CONFIG_EXAMPLES_SIGSTRESS=y
-<<<<<<< HEAD
-=======
-CONFIG_EXAMPLES_SIGSTRESS=y
->>>>>>> 0a3b4de5a (apps/examples/sigstress: add signal delivery regression test suite)
 CONFIG_TESTING_OSTEST=y
 
 #
