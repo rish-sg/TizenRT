@@ -212,3 +212,14 @@ config ARMV7A_ICACHE_DISABLE
 config ARMV7A_AFE_ENABLE
 	bool "Enable Access Flag at __start"
 	default n
+
+config SIG_DIAG_RING
+	bool "Signal-delivery diagnostic ring buffer"
+	default n
+	---help---
+	Record the last 64 signal arm/deliver events (frame patch, guard
+	refusals, IPI/pause handshakes, trampoline entry/restore) plus a
+	throttled <SDT> console stream, so a corrupted-restore or a hang
+	can be attributed to the exact window that produced it.  Cost is
+	roughly 1.5 KB of RAM and one irqsave window per event.  Enable
+	for signal-path bring-up and stress runs only.
