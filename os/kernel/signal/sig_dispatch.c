@@ -63,7 +63,11 @@
 #include "signal/signal.h"
 #include "mqueue/mqueue.h"
 
-/* Signal-delivery diagnostic ring (arch/arm/src/armv7-a/arm_sigdiag.c) */
+/* Signal-delivery diagnostic ring (arch/arm/src/armv7-a/arm_sigdiag.c),
+ * gated by CONFIG_SIG_DIAG_RING; compiles to nothing when disabled.
+ */
+
+#ifdef CONFIG_SIG_DIAG_RING
 
 void arm_sigdiag(int ev, uintptr_t a, uintptr_t b, uintptr_t c);
 
@@ -74,6 +78,12 @@ void arm_sigdiag(int ev, uintptr_t a, uintptr_t b, uintptr_t c);
 #define SIGDIAG_IPI_DISP   3
 #define SIGDIAG_IPI_ENTER  4
 #define SIGDIAG_IPI_SKIP   5
+#endif
+
+#else
+
+#define arm_sigdiag(ev, a, b, c) ((void)0)
+
 #endif
 
 /****************************************************************************

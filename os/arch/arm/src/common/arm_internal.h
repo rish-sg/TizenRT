@@ -318,7 +318,11 @@ static inline int arm_pc_in_sigdeliver(uintptr_t pc)
 	return (pc >= base) && (pc < base + CONFIG_ARM_SIGDELIVER_TRAMP_SIZE);
 }
 
-/* Signal-delivery diagnostic ring (arm_sigdiag.c) */
+/* Signal-delivery diagnostic ring (arm_sigdiag.c), gated by
+ * CONFIG_SIG_DIAG_RING.  When disabled the calls compile to nothing.
+ */
+
+#ifdef CONFIG_SIG_DIAG_RING
 
 /* Event identifiers for arm_sigdiag() */
 #define SIGDIAG_Q_NEW      1  /* queue_action arms:      a=tcb b=cpu c=state  */
@@ -339,6 +343,13 @@ static inline int arm_pc_in_sigdeliver(uintptr_t pc)
 
 void arm_sigdiag(int ev, uintptr_t a, uintptr_t b, uintptr_t c);
 void arm_sigdiag_dump(void);
+
+#else
+
+#define arm_sigdiag(ev, a, b, c) ((void)0)
+#define arm_sigdiag_dump()       ((void)0)
+
+#endif
 
 /* Power management *********************************************************/
 
