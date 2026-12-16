@@ -27,17 +27,13 @@
 #include <tinyara/binfmt/binfmt.h>
 #endif
 
-#include "up_internal.h"
+#include "arm_internal.h"
 
 /****************************************************************************
  * Pre-processor Definitions
  ****************************************************************************/
 extern uint32_t _stext_flash;
 extern uint32_t _etext_flash;
-extern uint32_t _sdata;
-extern uint32_t _edata;
-extern uint32_t _sbss;
-extern uint32_t _ebss;
 #ifdef CONFIG_ARCH_HAVE_RAM_KERNEL_TEXT
 extern uint32_t _stext_ram;
 extern uint32_t _etext_ram;

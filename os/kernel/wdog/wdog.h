@@ -51,6 +51,7 @@
 
 #include <tinyara/compiler.h>
 #include <tinyara/clock.h>
+#include <tinyara/list.h>
 #include <tinyara/queue.h>
 #include <tinyara/wdog.h>
 #include <tinyara/arch.h>
@@ -218,6 +219,8 @@ static inline_function clock_t wd_next_expire(void)
 /****************************************************************************
  * Public Function Prototypes
  ****************************************************************************/
+
+bool wd_iswakeupsource(FAR struct wdog_s *wdog);
 
 static inline_function clock_t wd_get_next_expire(clock_t curr)
 {

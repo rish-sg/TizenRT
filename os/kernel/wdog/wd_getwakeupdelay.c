@@ -68,18 +68,28 @@
 clock_t wd_getwakeupdelay(void)
 {
 	clock_t delay = 0;
-	struct wdog_s *curr;
+	FAR struct wdog_s *curr;
 	irqstate_t flags;
+	clock_t now;
 
 	flags = enter_critical_section();
-	for (curr = (FAR struct wdog_s *)g_wdactivelist.head; curr; curr = curr->next) {
-		delay += curr->lag;
-		if (WDOG_ISWAKEUP(curr)) {
-			leave_critical_section(flags);
-			return delay;
+	now = clock_systime_ticks();
+
+	/* Walk the active watchdog list and return the remaining delay of the
+	 * wakeup-source watchdog that expires soonest (the list is ordered by
+	 * expiry, so the first registered hit wins). */
+
+	for (curr = list_first_entry(&g_wdactivelist, struct wdog_s, node);
+	     &curr->node != &g_wdactivelist && curr != NULL;
+	     curr = list_next_entry(curr, struct wdog_s, node)) {
+		if (WDOG_ISACTIVE(curr) && wd_iswakeupsource(curr)) {
+			sclock_t remaining = (sclock_t)(curr->expired - now);
+
+			delay = remaining > 0 ? (clock_t)remaining : 0;
+			break;
 		}
 	}
 
 	leave_critical_section(flags);
-	return 0;
+	return delay;
 }

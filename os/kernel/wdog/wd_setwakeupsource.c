@@ -32,6 +32,10 @@
  * Pre-processor Definitions
  ****************************************************************************/
 
+/* Number of watchdogs that can be registered as a wakeup source */
+
+#define CONFIG_SCHED_WAKEUPSOURCE_SLOTS 4
+
 /****************************************************************************
  * Private Type Declarations
  ****************************************************************************/
@@ -43,6 +47,10 @@
 /****************************************************************************
  * Private Variables
  ****************************************************************************/
+
+/* Registry of watchdogs registered as CPU wakeup sources */
+
+static FAR struct wdog_s *g_wakeupsource[CONFIG_SCHED_WAKEUPSOURCE_SLOTS];
 
 /****************************************************************************
  * Private Functions
@@ -67,13 +75,52 @@
  *
  ****************************************************************************/
 
-int wd_setwakeupsource(WDOG_ID wdog)
+int wd_setwakeupsource(FAR struct wdog_s *wdog)
 {
+	int i;
+
 	if (!wdog || WDOG_ISACTIVE(wdog)) {
 		set_errno(EINVAL);
 		return ERROR;
 	}
 
-	WDOG_SETWAKEUP(wdog);
-	return OK;
+	/* Register the watchdog in the wakeup-source registry (replace an
+	 * existing entry; the registry holds a small fixed number of
+	 * watchdogs which is sufficient for the system wakeup source). */
+
+	for (i = 0; i < CONFIG_SCHED_WAKEUPSOURCE_SLOTS; i++) {
+		if (g_wakeupsource[i] == wdog) {
+			return OK;
+		}
+
+		if (g_wakeupsource[i] == NULL) {
+			g_wakeupsource[i] = wdog;
+			return OK;
+		}
+	}
+
+	set_errno(ENOSPC);
+	return ERROR;
+}
+
+/****************************************************************************
+ * Name: wd_iswakeupsource
+ *
+ * Description:
+ *   Returns true if the given watchdog is registered as a CPU wakeup
+ *   source.
+ *
+ ****************************************************************************/
+
+bool wd_iswakeupsource(FAR struct wdog_s *wdog)
+{
+	int i;
+
+	for (i = 0; i < CONFIG_SCHED_WAKEUPSOURCE_SLOTS; i++) {
+		if (g_wakeupsource[i] == wdog) {
+			return true;
+		}
+	}
+
+	return false;
 }

@@ -164,6 +164,11 @@ CHIP_CSRCS += amebasmart_reboot_reason.c
 CHIP_CSRCS += up_reboot_reason.c
 endif
 
+# up_checkspace.c provides is_kernel_space(); the pre-sync build always
+# compiled it and the reboot-reason helpers call it (TD-BUILD-02).
+
+CHIP_CSRCS += up_checkspace.c
+
 ifeq ($(CONFIG_BINARY_SIGNING),y)
 CHIP_CSRCS += amebasmart_signature.c
 endif

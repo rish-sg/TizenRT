@@ -325,6 +325,17 @@ irqstate_t enter_critical_section(void)
 
 	return flags;
 }
+#else
+/* Callers that see enter_critical_section() as a real function (compiled
+ * against the declaration rather than the tinyara/irq.h macro) need the
+ * plain non-instrumented out-of-line variants even without CRITMONITOR
+ * instrumentation (TD-BUILD-02). */
+
+#undef enter_critical_section
+irqstate_t enter_critical_section(void)
+{
+	return enter_critical_section_notrace();
+}
 #endif
 
 /****************************************************************************
@@ -470,6 +481,12 @@ void leave_critical_section(irqstate_t flags)
 		}
 	}
 
+	leave_critical_section_notrace(flags);
+}
+#else
+#undef leave_critical_section
+void leave_critical_section(irqstate_t flags)
+{
 	leave_critical_section_notrace(flags);
 }
 #endif
