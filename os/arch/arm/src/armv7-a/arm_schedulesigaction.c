@@ -101,6 +101,41 @@ void up_schedule_sigaction(struct tcb_s *tcb)
 	sinfo("tcb=%p, rtcb=%p current_regs=%p\n", tcb, this_task(),
 	      this_task()->xcp.regs);
 
+	/* Refuse to arm a frame this path cannot validly redirect:
+	 *
+	 * - PC or LR pointing into the trampoline: the frame belongs to a
+	 *   signal delivery still in flight (the task was preempted mid-
+	 *   delivery, or is executing one of the trampoline's own calls -
+	 *   e.g. the restore-context svc whose return address is inside
+	 *   arm_sigdeliver()).  Duplicating it would later restore the task
+	 *   into the middle of the trampoline after its state was torn down
+	 *   (sigdeliver cleared), re-running the delivery with corrupt
+	 *   registers.
+	 * - PC == 0: a corrupt or zeroed context; arming it would later
+	 *   restore pc=0.
+	 * - Privileged SYS-mode CPSR: the only SYS-mode frames on this
+	 *   platform are frames this very function armed (trampoline runs
+	 *   in SYS mode; kernel threads run in SVC mode).  A SYS-mode frame
+	 *   is therefore an already-armed frame (duplication would stack
+	 *   armed copies below each other and eventually consume the
+	 *   kernel stack), and restoring it via the trampoline path would
+	 *   drop the task back into privileged mode with an armed sigdeliver.
+	 *
+	 * In every case: leave the armed sigdeliver as-is; the in-flight
+	 * delivery drains the queued action, and the syscall-return hook
+	 * re-arms a valid user-mode frame afterwards.
+	 */
+
+	if (tcb->xcp.regs != NULL &&
+	    (arm_pc_in_sigdeliver(tcb->xcp.regs[REG_PC]) ||
+	     arm_pc_in_sigdeliver(tcb->xcp.regs[REG_LR]) ||
+	     tcb->xcp.regs[REG_PC] == 0 ||
+	     (tcb->xcp.regs[REG_CPSR] & PSR_MODE_MASK) == PSR_MODE_SYS)) {
+		arm_sigdiag(SIGDIAG_ARM_REFUSE, (uintptr_t)tcb->xcp.regs,
+			    tcb->xcp.regs[REG_PC], tcb->xcp.regs[REG_CPSR]);
+		return;
+	}
+
 	/* Save the return lr and cpsr and one scratch register.  These
 	 * will be restored by the signal trampoline after the signals
 	 * have been delivered.
@@ -133,4 +168,8 @@ void up_schedule_sigaction(struct tcb_s *tcb)
 #ifdef CONFIG_ARM_THUMB
 	tcb->xcp.regs[REG_CPSR] |= PSR_T_BIT;
 #endif
+
+	arm_sigdiag(SIGDIAG_ARM_OK, (uintptr_t)tcb->xcp.saved_regs,
+		    (uintptr_t)tcb->xcp.regs,
+		    (uintptr_t)tcb->xcp.regs[REG_PC]);
 }

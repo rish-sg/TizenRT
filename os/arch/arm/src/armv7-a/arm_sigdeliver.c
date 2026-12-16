@@ -86,6 +86,9 @@ void arm_sigdeliver(void)
 
 	board_autoled_on(LED_SIGNAL);
 
+	arm_sigdiag(SIGDIAG_TRAMP_ENT, (uintptr_t)rtcb, (uintptr_t)regs,
+		    (uintptr_t)rtcb->irqcount);
+
 	sinfo("rtcb=%p sigdeliver=%p sigpendactionq.head=%p\n",
 	      rtcb, rtcb->sigdeliver, rtcb->sigpendactionq.head);
 	DEBUGASSERT(rtcb->sigdeliver != NULL);
@@ -102,10 +105,18 @@ retry:
 
 	/* Now we need call leave_critical_section() repeatedly to get the irqcount
 	 * to zero, freeing all global spinlocks that enforce the critical section.
+	 *
+	 * NOTE: the interrupt state passed to leave_critical_section() must be
+	 * a privileged CPSR captured here, NOT regs[REG_CPSR]: in a protected
+	 * build the saved context belongs to a task that runs in USER mode
+	 * (CPSR 0x70 on this platform), and leave_critical_section() restores
+	 * the full CPSR (msr CPSR_c) - restoring it would drop this kernel
+	 * trampoline into USER mode and the next instruction fetch from the
+	 * privileged-only kernel XIP page aborts (prefetch abort, ifsr=0xd).
 	 */
 
 	while (rtcb->irqcount > 0) {
-		leave_critical_section(regs[REG_CPSR]);
+		leave_critical_section(up_irq_save());
 	}
 #endif /* CONFIG_SMP */
 
@@ -151,7 +162,7 @@ retry:
 	if (!sq_empty(&rtcb->sigpendactionq) &&
 	    (rtcb->flags & TCB_FLAG_SIGNAL_ACTION) == 0) {
 #ifdef CONFIG_SMP
-		leave_critical_section(regs[REG_CPSR]);
+		leave_critical_section(up_irq_save());
 #endif
 		goto retry;
 	}
@@ -168,6 +179,8 @@ retry:
 
 	rtcb->sigdeliver = NULL;  /* Allows next handler to be scheduled */
 
+	arm_sigdiag(SIGDIAG_TRAMP_DEL, 0, 0, 0);
+
 	/* Then restore the correct state for this thread of execution. */
 
 	board_autoled_off(LED_SIGNAL);
@@ -178,6 +191,32 @@ retry:
 #endif
 
 	rtcb->xcp.regs = rtcb->xcp.saved_regs;
+
+	/* Sanity: a restore context must never be a frame we armed (vectored
+	 * to the trampoline) - that signature means an armed frame leaked
+	 * into the restore path and the task is about to resume with the
+	 * trampoline's CPSR and corrupt registers.  Turn it into an
+	 * attributed panic instead of a mysterious user-space abort.
+	 */
+
+	if (rtcb->xcp.regs != NULL &&
+	    arm_pc_in_sigdeliver(rtcb->xcp.regs[REG_PC])) {
+		arm_sigdiag(SIGDIAG_RESTR_BAD, (uintptr_t)rtcb->xcp.regs,
+			    (uintptr_t)rtcb->xcp.regs[REG_PC],
+			    (uintptr_t)rtcb->xcp.regs[REG_CPSR]);
+		arm_sigdiag_dump();
+		lowsyslog("<SD> corrupt restore: tcb=%p saved=%p "
+			  "pc=%08x cpsr=%08x (inside trampoline)\n",
+			  rtcb, rtcb->xcp.regs,
+			  (unsigned)rtcb->xcp.regs[REG_PC],
+			  (unsigned)rtcb->xcp.regs[REG_CPSR]);
+		PANIC_WITH_REGS("sigdeliver restore", rtcb->xcp.regs);
+	}
+
+	arm_sigdiag(SIGDIAG_TRAMP_RESTR, (uintptr_t)rtcb->xcp.regs,
+		    rtcb->xcp.regs ? (uintptr_t)rtcb->xcp.regs[REG_PC] : 0,
+		    rtcb->xcp.regs ? (uintptr_t)rtcb->xcp.regs[REG_CPSR] : 0);
+
 	arm_fullcontextrestore();
 	UNUSED(regs);
 }

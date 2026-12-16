@@ -63,6 +63,29 @@
 #include "signal/signal.h"
 #include "mqueue/mqueue.h"
 
+/* Signal-delivery diagnostic ring (arch/arm/src/armv7-a/arm_sigdiag.c),
+ * gated by CONFIG_SIG_DIAG_RING; compiles to nothing when disabled.
+ */
+
+#ifdef CONFIG_SIG_DIAG_RING
+
+void arm_sigdiag(int ev, uintptr_t a, uintptr_t b, uintptr_t c);
+
+/* Event IDs - keep in sync with arch/arm/src/common/arm_internal.h */
+#ifndef SIGDIAG_Q_NEW
+#define SIGDIAG_Q_NEW      1
+#define SIGDIAG_Q_INFL     2
+#define SIGDIAG_IPI_DISP   3
+#define SIGDIAG_IPI_ENTER  4
+#define SIGDIAG_IPI_SKIP   5
+#endif
+
+#else
+
+#define arm_sigdiag(ev, a, b, c) ((void)0)
+
+#endif
+
 /****************************************************************************
  * Private Types
  ****************************************************************************/
@@ -70,8 +93,25 @@
 #ifdef CONFIG_ENABLE_ALL_SIGNALS
 struct sig_arg_s {
 	pid_t pid;
-	bool need_restore;
 };
+
+#ifdef CONFIG_SMP
+/* Per-target-CPU smp-call data for the async cross-CPU arm.  The call is
+ * dispatched without waiting for the target's ack: waiting synchronously
+ * while the sender holds the global g_cpu_irqlock critical section
+ * deadlocks (the target's sig_handler spins on that very lock inside its
+ * IRQ).  Slots are initialized once; repeat dispatches for a target with
+ * a call still queued are deduplicated by nxsched_smp_call_add(), and
+ * sig_handler re-resolves the TCB state at execution time, so late or
+ * dropped dispatches are harmless: the actions stay queued on
+ * sigpendactionq and drain via the in-flight trampoline or the
+ * syscall-return hook.
+ */
+
+static struct smp_call_data_s g_sig_call_data[CONFIG_SMP_NCPUS];
+static struct sig_arg_s g_sig_call_arg[CONFIG_SMP_NCPUS];
+static spinlock_t g_sig_call_lock;
+#endif
 
 /****************************************************************************
  * Private Functions
@@ -95,11 +135,10 @@ static int sig_handler(FAR void *cookie)
 		return -ESRCH;
 	}
 
-	if (arg->need_restore) {
-		tcb->flags &= ~TCB_FLAG_CPU_LOCKED;
-	}
-
 	if (tcb->sigdeliver) {
+		arm_sigdiag(SIGDIAG_IPI_ENTER, (uintptr_t)tcb,
+			    (uintptr_t)this_cpu(), (uintptr_t)tcb->task_state);
+
 		/* Patch the target's context only when the frame is one this CPU
 		 * can validly redirect: either the task is blocked/ready (dormant
 		 * context) or it is actually running HERE (the SMP-call IRQ has
@@ -114,6 +153,9 @@ static int sig_handler(FAR void *cookie)
 		    tcb->cpu == this_cpu()) {
 			up_schedule_sigaction(tcb);
 		} else {
+			arm_sigdiag(SIGDIAG_IPI_SKIP, (uintptr_t)tcb,
+				    (uintptr_t)tcb->cpu,
+				    (uintptr_t)tcb->task_state);
 		}
 	}
 
@@ -183,25 +225,46 @@ static int nxsig_queue_action(FAR struct tcb_s *stcb,
 #ifdef CONFIG_SMP
 				int cpu = stcb->cpu;
 				int me  = this_cpu();
+				irqstate_t sflags;
 
 
 				stcb->sigdeliver = nxsig_deliver;
 				if (cpu != me && stcb->task_state == TSTATE_TASK_RUNNING) {
-					struct sig_arg_s arg;
+					arm_sigdiag(SIGDIAG_Q_NEW, (uintptr_t)stcb,
+						    (uintptr_t)stcb->cpu,
+						    (uintptr_t)stcb->task_state);
 
-					if ((stcb->flags & TCB_FLAG_CPU_LOCKED) != 0) {
-						arg.need_restore   = false;
-					} else {
-						arg.need_restore   = true;
-						stcb->flags        |= TCB_FLAG_CPU_LOCKED;
+					/* Dispatch the arm to the target CPU without
+					 * waiting for its ack: a synchronous wait here
+					 * would sleep while this CPU holds the global
+					 * g_cpu_irqlock, and the target's sig_handler
+					 * spins on that lock inside its IRQ - a
+					 * permanent deadlock.  The async dispatch is
+					 * deduplicated per target while one is queued
+					 * and sig_handler re-validates the target's
+					 * state at execution time.
+					 */
+
+					sflags = spin_lock_irqsave(&g_sig_call_lock);
+					if (g_sig_call_data[cpu].func == NULL) {
+						nxsched_smp_call_init(&g_sig_call_data[cpu],
+								      sig_handler,
+								      &g_sig_call_arg[cpu]);
 					}
 
-					arg.pid = stcb->pid;
-					nxsched_smp_call_single(stcb->cpu, sig_handler, &arg);
+					g_sig_call_arg[cpu].pid = stcb->pid;
+					arm_sigdiag(SIGDIAG_IPI_DISP, (uintptr_t)stcb,
+						    (uintptr_t)stcb->cpu, 0);
+					nxsched_smp_call_single_async(cpu,
+								      &g_sig_call_data[cpu]);
+					spin_unlock_irqrestore(&g_sig_call_lock, sflags);
 				} else
 #endif
 				{
 					stcb->sigdeliver = nxsig_deliver;
+					arm_sigdiag(SIGDIAG_Q_NEW, (uintptr_t)stcb,
+						    (uintptr_t)stcb->cpu,
+						    (uintptr_t)stcb->task_state);
 					if (stcb == this_task() && !up_interrupt_context()) {
 						/* In this case just deliver the signal now. */
 
@@ -212,6 +275,9 @@ static int nxsig_queue_action(FAR struct tcb_s *stcb,
 					}
 				}
 			} else {
+				arm_sigdiag(SIGDIAG_Q_INFL, (uintptr_t)stcb,
+					    (uintptr_t)stcb->cpu,
+					    (uintptr_t)stcb->task_state);
 			}
 		}
 	}

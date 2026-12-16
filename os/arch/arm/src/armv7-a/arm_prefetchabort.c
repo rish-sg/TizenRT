@@ -194,6 +194,12 @@ uint32_t *arm_prefetchabort(uint32_t *regs, uint32_t ifar, uint32_t ifsr)
 
 	_alert("Prefetch abort. PC: %08" PRIx32 " IFAR: %08" PRIx32 " IFSR: %08"
 	       PRIx32 "\n", regs[REG_PC], ifar, ifsr);
+	lowsyslog("<PA>task=%p pid=%d name=%s state=%d sigdeliver=%p "
+		  "irqcount=%d\n",
+		  (unsigned)(uintptr_t)tcb, (int)tcb->pid, tcb->name,
+		  (int)tcb->task_state, tcb->sigdeliver,
+		  (int)tcb->irqcount);
+	arm_sigdiag_dump();
 
 	if (FSR_FAULT(ifsr) == FSR_FAULT_DEBUG) {
 		arm_dbgmonitor(0, (void *)regs[REG_PC], regs);

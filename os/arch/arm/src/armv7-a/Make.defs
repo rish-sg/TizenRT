@@ -62,6 +62,10 @@ ifeq ($(CONFIG_ENABLE_ALL_SIGNALS),y)
 CMN_CSRCS += arm_schedulesigaction.c arm_sigdeliver.c
 endif
 
+ifeq ($(CONFIG_SIG_DIAG_RING),y)
+CMN_CSRCS += arm_sigdiag.c
+endif
+
 ifeq ($(CONFIG_ARMV7A_GICv2M),y)
   CMN_CSRCS += arm_gicv2m.c
 endif
