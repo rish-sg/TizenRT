@@ -280,11 +280,15 @@ void arm_boot(void)
   uint32_t *dest;
 #endif
 
+  lowsyslog("<K1>");
+
   /* __start provided the basic MMU mappings for OCRAM.  Now provide mappings
    * for all IO regions (Including the vector region).
    */
 
   amebasmart_setupmappings();
+
+  lowsyslog("<K2>");
 
   /* Secondary core is already in disabled state during cold boot, no need
      to do any operation here
@@ -295,6 +299,8 @@ void arm_boot(void)
 
   amebasmart_enable_smp(0);
 #endif
+
+  lowsyslog("<K3>");
 
   /* Provide a special mapping for the OCRAM interrupt vector positioned in
    * high memory.
@@ -328,6 +334,8 @@ void arm_boot(void)
    */
 
   amebasmart_copyvectorblock();
+
+  lowsyslog("<K4>");
 
   /* Initialize the FPU */
 
@@ -373,6 +381,8 @@ void arm_boot(void)
 
   /* SMP pending for TizenRT Confirmation */
   cp15_wrvbar((uint32_t)_vector_start);
+
+  lowsyslog("<K5>\n");
 
   /* Complete the rest of the step in app_start, prvSetupHardware will be done in os_start() */
   app_start();
