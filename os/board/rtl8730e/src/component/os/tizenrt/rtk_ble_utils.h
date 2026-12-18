@@ -74,3 +74,4 @@ extern trble_result_e rtw_ble_client_operation_read(trble_operation_handle* hand
 extern trble_result_e rtw_ble_client_operation_write(trble_operation_handle* handle, trble_data* in_data);
 extern trble_result_e rtw_ble_client_operation_enable_notification(trble_operation_handle* handle);
 extern trble_result_e rtw_ble_client_operation_write_no_response(trble_operation_handle* handle, trble_data* in_data);
+extern trble_result_e rtw_ble_get_version(uint8_t *version);
